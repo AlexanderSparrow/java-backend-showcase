@@ -15,11 +15,13 @@
 
 | # | Проект | Ключевой стек | Основные архитектурные решения | Ссылка |
 | :- | :--- | :--- | :--- | :-: |
-| **01** | **Food Delivery Backend** | Java 21, Spring Boot 3, PostgreSQL, Liquibase, Testcontainers | **ACID-транзакции**, пессимистические блокировки (`@Lock`), B-Tree индексы, стейт-машина заказов | [Открыть](./01-food-delivery-backend) |
-| **02** | **Finance Tracker Service** | Java 21, Spring Security, Redis, PostgreSQL, MapStruct | **OAuth2 / JWT аутентификация**, двухуровневое кэширование в Redis, расчет регулярных платежей | [Открыть](./02-finance-tracker) |
-| **03** | **Group Chat Engine** | Java 21, Spring WebSockets (STOMP), PostgreSQL | **Real-time messaging**, пагинация истории сообщений, обработка очередей | [Открыть](./03-group-chat-engine) |
-| **04** | **Wildberries Review SaaS (ReviewPilot)** | Java 21, Spring Boot 3, REST Client, Resilience4j | **Production-like MVP SaaS** для селлеров Wildberries: Rate Limiting, автоматизация ответов на отзывы, Multi-tenancy | [Открыть](./04-java-review-pilot) |
-| **05** | **Custom Spring Boot Starter** | Spring Boot 3 Auto-configuration, AOP, CGLIB | **Написание собственных Spring Boot стартеров**, `AutoConfiguration.imports`, кастомный аудит | [Открыть](./05-custom-spring-starter) |
+| **01** | **Food Delivery Backend** (`app-food-backend`) | Java 21, Spring Boot 3, PostgreSQL, Liquibase, Testcontainers | **ACID-транзакции**, пессимистические блокировки (`@Lock`), B-Tree индексы, стейт-машина заказов | [Открыть](./01-food-delivery-backend) |
+| **02** | **Finance Tracker Service** (`FinanceTracker`) | Java 21, Spring Security, Redis, PostgreSQL, MapStruct | **OAuth2 / JWT аутентификация**, двухуровневое кэширование в Redis, расчет регулярных платежей | [Открыть](./02-finance-tracker) |
+| **03** | **Group Chat Engine** (`max-groupchat-back`) | Java 21, Spring WebSockets (STOMP), PostgreSQL | **Real-time messaging**, cursor-based пагинация истории сообщений, обработка очередей | [Открыть](./03-group-chat-engine) |
+| **04** | **Wildberries Review SaaS** (`java-reviewpilot`) | Java 21, Spring Boot 3, REST Client, Resilience4j | **Production-like MVP SaaS** для селлеров Wildberries: Rate Limiting, автоматизация ответов, Multi-tenancy | [Открыть](./04-java-review-pilot) |
+| **05** | **Event Audit Platform** (`event-audit-platform`) | Java 21, Spring Boot 3, PostgreSQL (JSONB / GIN), Async | **Событийно-ориентированная платформа аудита**: асинхронный ingestion, GIN-индексы, сквозной Correlation ID | [Открыть](./05-event-audit-platform) |
+| **06** | **Avito Reply & Messaging** (`avito-reply`) | Java 21, Avito Messenger API, OAuth2, Redis Cache | Автоматизация чатов и автоответов Авито, управление OAuth2 токенами в Redis, защита от спам-петель | [Открыть](./06-avito-reply) |
+| **07** | **ShareIt v2 Platform** (`shareit-v2`) | Java 21, Spring Boot 3, Multi-module (Gateway + Server) | Разделение на **Edge Gateway** и **Core Server**, валидация на границе, стейт-машина бронирования | [Открыть](./07-shareit-v2) |
 
 ---
 
@@ -37,17 +39,17 @@ mindmap
       Spring Boot 3 & Auto-configuration
       Spring Data JPA & Specifications
       Spring Security (JWT, OAuth2, Filter Chain)
-      Custom Starters & AOP
+      Spring WebSockets & WebClient
     (Databases & Transactions)
-      PostgreSQL & Advanced SQL
+      PostgreSQL & Advanced SQL (JSONB, GIN)
       ACID properties & Isolation levels
       Index optimization (B-Tree, composite)
       Liquibase migrations
-    (Architecture & Tools)
+    (Architecture & Integrations)
+      Marketplace APIs (Wildberries, Avito)
       Docker & Multi-container environments
-      Redis Cache (TTL, eviction policies)
+      Redis Cache (TTL, Token caching)
       CI/CD Pipelines (GitHub Actions)
-      Integration tests (Testcontainers, JUnit 5)
 ```
 
 ---
@@ -55,45 +57,25 @@ mindmap
 ## 🛠 Ключевые архитектурные паттерны и практики
 
 ### 1. Транзакционная надежность и защита от Race Conditions (ACID)
-В сервисе доставки еды и финансовых переводах реализовано строгое разграничение уровней изоляции транзакций и использование блокировок для защиты от гонок данных (Double-spending / Stock overbooking):
+В сервисе доставки еды и финансовых переводах реализовано строгое разграничение уровней изоляции транзакций и использование блокировок для защиты от гонок данных:
 
 ```java
 @Transactional(isolation = Isolation.READ_COMMITTED)
 public OrderResponseDto processOrderPlacement(Long orderId, PaymentDetailsDto payment) {
-    // Пессимистическая блокировка записи остатков на складе
+    // Пессимистическая блокировка записи остатков на складе (SELECT ... FOR UPDATE)
     ProductStock stock = stockRepository.findByIdWithPessimisticLock(productId)
         .orElseThrow(() -> new EntityNotFoundException("Товар не найден"));
         
-    stock.reserve(requestedQuantity); // проверка и списание
+    stock.reserve(requestedQuantity);
     ...
 }
 ```
 
-### 2. Spring Boot 3 Auto-Configuration & Кастомные стартеры
-В репозитории представлен полноценный пример создания **собственного Spring Boot Starter** ([`05-custom-spring-starter`](./05-custom-spring-starter)) с поддержкой:
-- Механизма автоконфигурации через `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`;
-- Аннотаций условий `@ConditionalOnProperty` и `@ConditionalOnMissingBean`;
-- Типобезопасных свойств через `@ConfigurationProperties`.
+### 2. Управление интеграциями и Rate Limiting внешних API
+Для интеграций с маркетплейсами (Wildberries, Авито) внедрены механизмы Resilience4j (RateLimiter, Retry with Exponential Backoff) и централизованное кэширование OAuth2-токенов в Redis.
 
 ### 3. Интеграционное тестирование с Testcontainers
-Все сервисы покрыты сквозными интеграционными тестами с запуском реальных образов PostgreSQL и Redis в Docker:
-
-```java
-@Testcontainers
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-class OrderControllerIntegrationTest {
-
-    @Container
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
-
-    @DynamicPropertySource
-    static void configureProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", postgres::getJdbcUrl);
-        registry.add("spring.datasource.username", postgres::getUsername);
-        registry.add("spring.datasource.password", postgres::getPassword);
-    }
-}
-```
+Все сервисы покрыты сквозными интеграционными тестами с запуском реальных образов PostgreSQL и Redis в изолированных Docker-контейнерах.
 
 ---
 
